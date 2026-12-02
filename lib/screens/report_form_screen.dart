@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart'; // Tambahan untuk lokasi
 
 import '../core/app_colors.dart';
 import '../services/report_service.dart';
+import 'pilih_lokasi_screen.dart'; // Import file peta yang baru dibuat
 
 class ReportFormScreen extends StatefulWidget {
   final bool isLost;
@@ -33,6 +35,9 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
 
   Uint8List? imageBytes;
   String? imageName;
+
+  // Variabel untuk menyimpan koordinat yang dipilih dari peta
+  LatLng? _selectedLatLng;
 
   bool sedangMengirim = false;
 
@@ -142,6 +147,23 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
             '${selectedDate.day.toString().padLeft(2, '0')}/'
             '${selectedDate.month.toString().padLeft(2, '0')}/'
             '${selectedDate.year}';
+      });
+    }
+  }
+
+  // FUNGSI MEMBUKA PETA & MEMILIH LOKASI
+  Future<void> pilihLokasiDiPeta() async {
+    final LatLng? pickedLocation = await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const PilihLokasiScreen()),
+    );
+
+    if (pickedLocation != null && mounted) {
+      setState(() {
+        _selectedLatLng = pickedLocation;
+        // Tampilkan koordinat di kolom form (bisa diganti dengan alamat jika pakai Geocoding)
+        lokasiController.text =
+            '${pickedLocation.latitude.toStringAsFixed(5)}, ${pickedLocation.longitude.toStringAsFixed(5)}';
       });
     }
   }
@@ -401,24 +423,57 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
 
               const SizedBox(height: 20),
 
-              // LOKASI
+              // LOKASI (DIUBAH MENJADI INTERAKTIF PETA)
               const Text(
                 'Lokasi Kejadian *',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 9),
-              TextFormField(
-                controller: lokasiController,
-                decoration: inputDecoration(
-                  'Contoh: Kampus, Perpustakaan, Parkiran',
-                  Icons.location_on_outlined,
+              InkWell(
+                onTap: pilihLokasiDiPeta,
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 15,
+                    vertical: 16,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: _selectedLatLng != null
+                          ? AppColors.primary
+                          : AppColors.border,
+                      width: _selectedLatLng != null ? 1.5 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.location_on_outlined,
+                        color: _selectedLatLng != null
+                            ? AppColors.primary
+                            : AppColors.grey,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          lokasiController.text.isEmpty
+                              ? 'Pilih lokasi di peta...'
+                              : lokasiController.text,
+                          style: TextStyle(
+                            color: lokasiController.text.isEmpty
+                                ? AppColors.grey
+                                : Colors.black87,
+                            fontSize: 16,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const Icon(Icons.map_outlined, color: AppColors.primary),
+                    ],
+                  ),
                 ),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'Lokasi wajib diisi';
-                  }
-                  return null;
-                },
               ),
 
               const SizedBox(height: 20),

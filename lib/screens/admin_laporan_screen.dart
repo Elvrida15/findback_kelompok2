@@ -120,13 +120,11 @@ class AdminLaporanScreen extends StatelessWidget {
             final waktuA = a.data()['createdAt'];
             final waktuB = b.data()['createdAt'];
 
-            final tanggalA = waktuA is Timestamp
-                ? waktuA.toDate()
-                : DateTime(2000);
+            final tanggalA =
+                waktuA is Timestamp ? waktuA.toDate() : DateTime(2000);
 
-            final tanggalB = waktuB is Timestamp
-                ? waktuB.toDate()
-                : DateTime(2000);
+            final tanggalB =
+                waktuB is Timestamp ? waktuB.toDate() : DateTime(2000);
 
             return tanggalB.compareTo(tanggalA);
           });
@@ -174,9 +172,7 @@ class AdminLaporanScreen extends StatelessWidget {
                             },
                           ),
                         ),
-
                       const SizedBox(height: 12),
-
                       Text(
                         namaBarang.toString(),
                         style: const TextStyle(
@@ -184,16 +180,13 @@ class AdminLaporanScreen extends StatelessWidget {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-
                       const SizedBox(height: 6),
                       Text('Jenis laporan: $jenis'),
                       Text('Pelapor: $pelapor'),
                       Text('Kategori: $kategori'),
                       Text('Lokasi: $lokasi'),
                       Text('Deskripsi: $deskripsi'),
-
                       const SizedBox(height: 12),
-
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
@@ -212,9 +205,7 @@ class AdminLaporanScreen extends StatelessWidget {
                           ),
                         ),
                       ),
-
                       const SizedBox(height: 12),
-
                       tombolStatus(context, doc.id, status.toString()),
                     ],
                   ),
