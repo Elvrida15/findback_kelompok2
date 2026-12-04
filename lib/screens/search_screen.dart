@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -22,6 +23,160 @@ class _SearchScreenState extends State<SearchScreen> {
     searchController.dispose();
     super.dispose();
   }
+
+  // =====================================
+  // PENGAJUAN KLAIM BARANG
+  // =====================================
+
+  Future<void> _ajukanKlaim(String laporanId) async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Silakan login terlebih dahulu.')),
+      );
+      return;
+    }
+
+    final controller = TextEditingController();
+
+    final jawaban = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Ajukan Klaim Barang'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Jelaskan ciri khusus barang yang kamu yakini sebagai '
+                'milikmu. Jangan hanya menuliskan nama atau warna barang. '
+                'Informasi ini akan diperiksa oleh admin.',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                maxLines: 4,
+                maxLength: 500,
+                decoration: const InputDecoration(
+                  hintText: 'Contoh: Ada goresan kecil di bagian...',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, controller.text.trim());
+              },
+              child: const Text('Kirim Klaim'),
+            ),
+          ],
+        );
+      },
+    );
+
+    controller.dispose();
+
+    if (jawaban == null) return;
+
+    if (jawaban.length < 3) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ciri khusus barang minimal 3 karakter.')),
+      );
+      return;
+    }
+
+    try {
+      final klaimRef = FirebaseFirestore.instance
+          .collection('laporan')
+          .doc(laporanId)
+          .collection('klaim')
+          .doc(user.uid);
+
+      // Periksa apakah pengguna pernah mengajukan klaim.
+      final klaimLama = await klaimRef.get();
+
+      if (klaimLama.exists) {
+        if (!mounted) return;
+
+        final statusLama = (klaimLama.data()?['status'] ?? '').toString();
+
+        String pesan;
+
+        switch (statusLama) {
+          case 'menunggu_admin':
+          case 'menunggu':
+            pesan = 'Klaim kamu sedang menunggu pemeriksaan admin.';
+            break;
+          case 'disetujui':
+            pesan = 'Klaim kamu sudah disetujui admin.';
+            break;
+          case 'ditolak':
+            pesan = 'Klaim kamu telah ditolak admin.';
+            break;
+          default:
+            pesan = 'Kamu sudah pernah mengajukan klaim.';
+        }
+
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(pesan)));
+        return;
+      }
+
+      // Mengirim klaim untuk diperiksa admin.
+      await klaimRef.set({
+        'uid': user.uid,
+        'jawaban': jawaban,
+        'status': 'menunggu_admin',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Klaim berhasil dikirim. Silakan tunggu pemeriksaan admin.',
+          ),
+          backgroundColor: Colors.green,
+          duration: Duration(seconds: 5),
+        ),
+      );
+    } on FirebaseException catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengirim klaim: ${e.message ?? e.code}'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Terjadi kesalahan saat mengirim klaim.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  // =====================================
+  // TAMPILAN PENCARIAN BARANG
+  // =====================================
 
   @override
   Widget build(BuildContext context) {
@@ -162,17 +317,26 @@ class _SearchScreenState extends State<SearchScreen> {
                   padding: const EdgeInsets.all(16),
                   itemCount: results.length,
                   itemBuilder: (context, index) {
-                    final data = results[index].data();
+                    final doc = results[index];
+                    final data = doc.data();
 
                     final nama = (data['namaBarang'] ?? '-').toString();
+
                     final lokasi = (data['lokasi'] ?? '-').toString();
+
                     final kategori = (data['kategori'] ?? '-').toString();
+
                     final jenis = (data['jenisLaporan'] ?? '').toString();
+
                     final fotoUrl = (data['fotoUrl'] ?? '').toString();
+
                     final status = (data['status'] ?? 'menunggu').toString();
 
                     final isLost = jenis == 'hilang';
                     final color = isLost ? Colors.red : Colors.green;
+
+                    final bisaKlaim =
+                        jenis == 'ditemukan' && status == 'disetujui';
 
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
@@ -193,8 +357,9 @@ class _SearchScreenState extends State<SearchScreen> {
                                       width: 80,
                                       height: 80,
                                       fit: BoxFit.cover,
-                                      errorBuilder: (_, _, _) =>
-                                          _placeholder(color),
+                                      errorBuilder: (_, _, _) {
+                                        return _placeholder(color);
+                                      },
                                     )
                                   : _placeholder(color),
                             ),
@@ -232,6 +397,26 @@ class _SearchScreenState extends State<SearchScreen> {
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
+
+                                  if (bisaKlaim) ...[
+                                    const SizedBox(height: 10),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: ElevatedButton.icon(
+                                        onPressed: () {
+                                          _ajukanKlaim(doc.id);
+                                        },
+                                        icon: const Icon(Icons.assignment),
+                                        label: const Text('Ajukan Klaim'),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(
+                                            0xFF1976D2,
+                                          ),
+                                          foregroundColor: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
@@ -248,6 +433,10 @@ class _SearchScreenState extends State<SearchScreen> {
       ),
     );
   }
+
+  // =====================================
+  // PLACEHOLDER FOTO
+  // =====================================
 
   Widget _placeholder(Color color) {
     return Container(

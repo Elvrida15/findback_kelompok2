@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart'; // Tambahan untuk lokasi
 
 import '../core/app_colors.dart';
 import '../services/report_service.dart';
-import 'pilih_lokasi_screen.dart'; // Import file peta yang baru dibuat
 
 class ReportFormScreen extends StatefulWidget {
   final bool isLost;
@@ -25,9 +23,9 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
   final namaController = TextEditingController();
   final lokasiController = TextEditingController();
   final deskripsiController = TextEditingController();
+  final ciriRahasiaController = TextEditingController();
   final tanggalController = TextEditingController();
 
-  // Controller informasi pelapor
   final pelaporController = TextEditingController();
   final kontakController = TextEditingController();
 
@@ -35,9 +33,6 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
 
   Uint8List? imageBytes;
   String? imageName;
-
-  // Variabel untuk menyimpan koordinat yang dipilih dari peta
-  LatLng? _selectedLatLng;
 
   bool sedangMengirim = false;
 
@@ -53,41 +48,99 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
     namaController.dispose();
     lokasiController.dispose();
     deskripsiController.dispose();
+    ciriRahasiaController.dispose();
     tanggalController.dispose();
     pelaporController.dispose();
     kontakController.dispose();
     super.dispose();
   }
 
-  // MEMILIH FOTO
-  Future<void> pilihFoto(ImageSource source) async {
-    try {
-      final XFile? pickedFile = await _picker.pickImage(
-        source: source,
-        imageQuality: 75,
-        maxWidth: 1200,
-      );
+  // PERINGATAN KEAMANAN SEBELUM MEMILIH FOTO
+  Future<void> tampilkanPilihanFoto() async {
+    final bool? setuju = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.shield_outlined, color: Colors.orange, size: 28),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Peringatan Keamanan',
+                  style: TextStyle(fontSize: 19),
+                ),
+              ),
+            ],
+          ),
+          content: const SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Lindungi informasi barang Anda sebelum mengunggah foto!',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                SizedBox(height: 14),
+                Text(
+                  'Perhatikan beberapa hal berikut:',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                SizedBox(height: 10),
+                Text(
+                  '• Jangan tampilkan seluruh ciri khusus barang kepada publik.',
+                ),
+                SizedBox(height: 8),
+                Text('• Tutupi nomor IMEI, nomor seri, dan nomor identitas.'),
+                SizedBox(height: 8),
+                Text('• Jangan memperlihatkan alamat atau informasi pribadi.'),
+                SizedBox(height: 8),
+                Text(
+                  '• Sisakan beberapa ciri khusus untuk proses verifikasi admin.',
+                ),
+                SizedBox(height: 8),
+                Text('• Pastikan foto tidak mengandung informasi rahasia.'),
+                SizedBox(height: 15),
+                Text(
+                  'Informasi khusus barang diperlukan untuk membantu admin memeriksa kebenaran laporan.',
+                  style: TextStyle(
+                    color: Colors.orange,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Saya Mengerti'),
+            ),
+          ],
+        );
+      },
+    );
 
-      if (pickedFile != null) {
-        final bytes = await pickedFile.readAsBytes();
+    if (!mounted || setuju != true) return;
 
-        if (!mounted) return;
-
-        setState(() {
-          imageBytes = bytes;
-          imageName = pickedFile.name;
-        });
-      }
-    } catch (e) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Gagal mengambil foto: $e')));
-    }
-  }
-
-  // PILIH SUMBER FOTO
-  void tampilkanPilihanFoto() {
+    // PILIH SUMBER FOTO
     showModalBottomSheet(
       context: context,
       builder: (context) {
@@ -132,6 +185,37 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
     );
   }
 
+  // MEMILIH FOTO
+  Future<void> pilihFoto(ImageSource source) async {
+    try {
+      final XFile? pickedFile = await _picker.pickImage(
+        source: source,
+        imageQuality: 75,
+        maxWidth: 1200,
+      );
+
+      if (pickedFile != null) {
+        final bytes = await pickedFile.readAsBytes();
+
+        if (!mounted) return;
+
+        setState(() {
+          imageBytes = bytes;
+          imageName = pickedFile.name;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengambil foto: $e'),
+          backgroundColor: AppColors.red,
+        ),
+      );
+    }
+  }
+
   // PILIH TANGGAL
   Future<void> pilihTanggal() async {
     final DateTime? selectedDate = await showDatePicker(
@@ -151,24 +235,7 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
     }
   }
 
-  // FUNGSI MEMBUKA PETA & MEMILIH LOKASI
-  Future<void> pilihLokasiDiPeta() async {
-    final LatLng? pickedLocation = await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => const PilihLokasiScreen()),
-    );
-
-    if (pickedLocation != null && mounted) {
-      setState(() {
-        _selectedLatLng = pickedLocation;
-        // Tampilkan koordinat di kolom form (bisa diganti dengan alamat jika pakai Geocoding)
-        lokasiController.text =
-            '${pickedLocation.latitude.toStringAsFixed(5)}, ${pickedLocation.longitude.toStringAsFixed(5)}';
-      });
-    }
-  }
-
-  // KIRIM LAPORAN KE FIREBASE
+  // KIRIM LAPORAN
   Future<void> kirimLaporan() async {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -200,14 +267,18 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
         lokasi: lokasiController.text.trim(),
         tanggalKejadian: tanggalController.text.trim(),
         deskripsi: deskripsiController.text.trim(),
+        ciriRahasia: ciriRahasiaController.text.trim(),
         fotoNama: imageName ?? '',
+        fotoBytes: imageBytes!,
       );
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Laporan berhasil disimpan ke Firebase!'),
+          content: Text(
+            'Laporan berhasil dikirim dan menunggu verifikasi admin.',
+          ),
           backgroundColor: AppColors.green,
         ),
       );
@@ -260,13 +331,16 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
                   color: AppColors.dark,
                 ),
               ),
+
               const SizedBox(height: 8),
+
               Text(
                 widget.isLost
                     ? 'Berikan informasi barang yang kamu kehilangan.'
                     : 'Berikan informasi barang yang kamu temukan.',
                 style: const TextStyle(fontSize: 14, color: AppColors.grey),
               ),
+
               const SizedBox(height: 25),
 
               // FOTO BARANG
@@ -274,7 +348,34 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
                 'Foto Barang *',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
+
+              const SizedBox(height: 8),
+
+              // PEMBERITAHUAN KEAMANAN
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.orange.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.orange.shade200),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.security, color: Colors.orange, size: 22),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Jaga keamanan barang Anda. Jangan tampilkan seluruh ciri khusus, nomor seri, IMEI, atau informasi pribadi pada foto yang akan dipublikasikan.',
+                        style: TextStyle(fontSize: 12, height: 1.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
               const SizedBox(height: 10),
+
               GestureDetector(
                 onTap: tampilkanPilihanFoto,
                 child: Container(
@@ -363,7 +464,9 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
                 'Nama Barang *',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
+
               const SizedBox(height: 9),
+
               TextFormField(
                 controller: namaController,
                 decoration: inputDecoration(
@@ -385,7 +488,9 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
                 'Kategori Barang *',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
+
               const SizedBox(height: 9),
+
               DropdownButtonFormField<String>(
                 initialValue: kategori,
                 isExpanded: true,
@@ -423,57 +528,26 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
 
               const SizedBox(height: 20),
 
-              // LOKASI (DIUBAH MENJADI INTERAKTIF PETA)
+              // LOKASI KEJADIAN
               const Text(
                 'Lokasi Kejadian *',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
+
               const SizedBox(height: 9),
-              InkWell(
-                onTap: pilihLokasiDiPeta,
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 15,
-                    vertical: 16,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: _selectedLatLng != null
-                          ? AppColors.primary
-                          : AppColors.border,
-                      width: _selectedLatLng != null ? 1.5 : 1,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.location_on_outlined,
-                        color: _selectedLatLng != null
-                            ? AppColors.primary
-                            : AppColors.grey,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          lokasiController.text.isEmpty
-                              ? 'Pilih lokasi di peta...'
-                              : lokasiController.text,
-                          style: TextStyle(
-                            color: lokasiController.text.isEmpty
-                                ? AppColors.grey
-                                : Colors.black87,
-                            fontSize: 16,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const Icon(Icons.map_outlined, color: AppColors.primary),
-                    ],
-                  ),
+
+              TextFormField(
+                controller: lokasiController,
+                decoration: inputDecoration(
+                  'Contoh: Kampus, Perpustakaan, Parkiran',
+                  Icons.location_on_outlined,
                 ),
+                validator: (value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Lokasi kejadian wajib diisi';
+                  }
+                  return null;
+                },
               ),
 
               const SizedBox(height: 20),
@@ -483,7 +557,9 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
                 'Tanggal Kejadian *',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
+
               const SizedBox(height: 9),
+
               TextFormField(
                 controller: tanggalController,
                 readOnly: true,
@@ -507,18 +583,74 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
                 'Deskripsi Barang *',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
+
               const SizedBox(height: 9),
+
               TextFormField(
                 controller: deskripsiController,
                 maxLines: 4,
                 decoration: inputDecoration(
-                  'Jelaskan ciri-ciri barang secara detail...',
+                  'Jelaskan informasi umum barang. Jangan masukkan seluruh ciri rahasia barang di sini.',
                   Icons.description_outlined,
                 ),
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
                     return 'Deskripsi wajib diisi';
                   }
+                  return null;
+                },
+              ),
+
+              const SizedBox(height: 20),
+
+              // CIRI KHUSUS BARANG
+              const Text(
+                'Ciri Khusus Barang (Rahasia untuk Admin) *',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+
+              const SizedBox(height: 8),
+
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.blue.shade100),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.lock_outline, color: Colors.blue, size: 20),
+                    SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        'Informasi ini disimpan secara terpisah dan hanya dapat dibaca oleh admin untuk membantu proses verifikasi. Jangan tulis ciri ini pada deskripsi umum.',
+                        style: TextStyle(fontSize: 12, height: 1.45),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 9),
+
+              TextFormField(
+                controller: ciriRahasiaController,
+                maxLines: 3,
+                decoration: inputDecoration(
+                  'Contoh: ada goresan kecil di sisi kiri, stiker tertentu di bagian belakang',
+                  Icons.verified_user_outlined,
+                ),
+                validator: (value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Ciri khusus barang wajib diisi';
+                  }
+
+                  if (value.trim().length < 5) {
+                    return 'Jelaskan ciri khusus barang dengan lebih lengkap';
+                  }
+
                   return null;
                 },
               ),
@@ -534,20 +666,24 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
                   color: AppColors.dark,
                 ),
               ),
+
               const SizedBox(height: 7),
+
               const Text(
-                'Informasi ini membantu orang lain menghubungi kamu.',
+                'Informasi ini membantu admin menghubungi kamu untuk proses verifikasi.',
                 style: TextStyle(fontSize: 13, color: AppColors.grey),
               ),
 
               const SizedBox(height: 15),
 
-              // NAMA PELAPOR
+              // NAMA
               Text(
                 namaLabel,
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
+
               const SizedBox(height: 9),
+
               TextFormField(
                 controller: pelaporController,
                 keyboardType: TextInputType.name,
@@ -566,12 +702,14 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
 
               const SizedBox(height: 20),
 
-              // NOMOR WHATSAPP
+              // WHATSAPP
               const Text(
                 'Nomor WhatsApp *',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
+
               const SizedBox(height: 9),
+
               TextFormField(
                 controller: kontakController,
                 keyboardType: TextInputType.phone,
@@ -639,6 +777,7 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
     );
   }
 
+  // DESAIN INPUT
   InputDecoration inputDecoration(String hint, IconData icon) {
     return InputDecoration(
       hintText: hint,
